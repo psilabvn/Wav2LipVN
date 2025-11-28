@@ -1,0 +1,9 @@
+tran ha linh/kha banh/tien bip/truong con/... idol tiktok day chung khoan, sua xe dien, day code, 
+
+1. download youtube video day chung khoan - done
+2. trancribe = pho whisper -> txt file with timestamp - done
+3. voice clone = F5-TTS ra giong idol tiktok - done, but only tran ha linh is okay, need to fine tune kha banh ...
+4. tao clip co face idol bang wav2lip lipsync - done but low quality -> to fix
+5. ghep video goc va video lipsync = moviepy/c++ - easy
+
+vi du: https://www.tiktok.com/@svitnc/video/7518407147311435015?q=kha%20banh%20day%20code&t=1764312519252

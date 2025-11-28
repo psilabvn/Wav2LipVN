@@ -159,24 +159,35 @@ print('Using {} for inference.'.format(device))
 
 def _load(checkpoint_path):
 	if device == 'cuda':
-		checkpoint = torch.load(checkpoint_path)
+		checkpoint = torch.load(checkpoint_path, weights_only=False)
 	else:
 		checkpoint = torch.load(checkpoint_path,
-								map_location=lambda storage, loc: storage)
+								map_location='cpu',
+								weights_only=False)
 	return checkpoint
 
 def load_model(path):
-	model = Wav2Lip()
 	print("Load checkpoint from: {}".format(path))
-	checkpoint = _load(path)
-	s = checkpoint["state_dict"]
-	new_s = {}
-	for k, v in s.items():
-		new_s[k.replace('module.', '')] = v
-	model.load_state_dict(new_s)
-
-	model = model.to(device)
-	return model.eval()
+	
+	# Try to load as TorchScript model first
+	try:
+		if device == 'cuda':
+			model = torch.jit.load(path)
+		else:
+			model = torch.jit.load(path, map_location='cpu')
+		model = model.to(device)
+		return model.eval()
+	except:
+		# Fallback to regular PyTorch checkpoint loading
+		model = Wav2Lip()
+		checkpoint = _load(path)
+		s = checkpoint["state_dict"]
+		new_s = {}
+		for k, v in s.items():
+			new_s[k.replace('module.', '')] = v
+		model.load_state_dict(new_s)
+		model = model.to(device)
+		return model.eval()
 
 def main():
 	if not os.path.isfile(args.face):
@@ -267,13 +278,46 @@ def main():
 		for p, f, c in zip(pred, frames, coords):
 			y1, y2, x1, x2 = c
 			p = cv2.resize(p.astype(np.uint8), (x2 - x1, y2 - y1))
+			
+			# Apply unsharp mask to reduce blur in mouth region
+			gaussian = cv2.GaussianBlur(p, (0, 0), 2.0)
+			p = cv2.addWeighted(p, 1.5, gaussian, -0.5, 0)
+			p = np.clip(p, 0, 255).astype(np.uint8)
 
-			f[y1:y2, x1:x2] = p
+			# Create a smooth blend mask to avoid hard edges
+			mask = np.ones((y2 - y1, x2 - x1, 3), dtype=np.float32)
+			
+			# Feather the edges (blend zone of 10-15 pixels)
+			feather_amount = min(15, (y2 - y1) // 10, (x2 - x1) // 10)
+			if feather_amount > 0:
+				# Top edge
+				for i in range(feather_amount):
+					alpha = i / feather_amount
+					mask[i, :] = alpha
+				# Bottom edge
+				for i in range(feather_amount):
+					alpha = i / feather_amount
+					mask[-(i+1), :] = alpha
+				# Left edge
+				for i in range(feather_amount):
+					alpha = i / feather_amount
+					mask[:, i] = alpha
+				# Right edge
+				for i in range(feather_amount):
+					alpha = i / feather_amount
+					mask[:, -(i+1)] = alpha
+			
+			# Blend the predicted face with the original frame
+			p = p.astype(np.float32)
+			original_region = f[y1:y2, x1:x2].astype(np.float32)
+			blended = (mask * p + (1 - mask) * original_region).astype(np.uint8)
+			
+			f[y1:y2, x1:x2] = blended
 			out.write(f)
 
 	out.release()
 
-	command = 'ffmpeg -y -i {} -i {} -strict -2 -q:v 1 {}'.format(args.audio, 'temp/result.avi', args.outfile)
+	command = 'ffmpeg -y -i {} -i {} -strict -2 -c:v libx264 -preset slow -crf 18 -c:a aac -b:a 192k {}'.format(args.audio, 'temp/result.avi', args.outfile)
 	subprocess.call(command, shell=platform.system() != 'Windows')
 
 if __name__ == '__main__':

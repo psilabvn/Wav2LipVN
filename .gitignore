@@ -14,3 +14,7 @@ evaluation/test_filelists/lr*.txt
 *.gif
 *.webm
 *.mp3
+wav2lip_env/
+.vscode/
+checkpoints/
+venv/
